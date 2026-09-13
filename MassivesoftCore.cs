@@ -425,9 +425,15 @@ public class MassivesoftCoreClass
                 continue;
             }
             IEnumerable<SlotFilter> filters = _cloner.Clone(tgtSlot.Properties.Filters)!;
+            var firstFilter = filters.FirstOrDefault();
+            if (firstFilter?.Filter == null)
+            {
+                _logger.Error($"ItemCopySlot: Slot {tgtSlotName} of id {item.Id} has an empty filter list when adding to {itemId}!");
+                continue;
+            }
             if (item.ItemsAddToSlot != null && item.ItemsAddToSlot.Length > 0)
             {
-                filters!.ElementAt(0).Filter!.UnionWith(Array.ConvertAll(item.ItemsAddToSlot, tpl => (MongoId)tpl));
+                firstFilter.Filter.UnionWith(Array.ConvertAll(item.ItemsAddToSlot, tpl => (MongoId)tpl));
             }
 
             Slot newslot = new Slot
@@ -821,10 +827,20 @@ public class MassivesoftCoreClass
             _logger.Error($"WeaponCopyChambers: Chambers of id {cloneId} not found when copying for {id}!");
             return;
         }
-        var filter = _cloner.Clone(cloneItemTpl.Properties!.Chambers!.ElementAt(0)!.Properties!.Filters!.ElementAt(0).Filter);
+        var sourceFilter = _cloner.Clone(cloneItemTpl.Properties!.Chambers!.FirstOrDefault()?.Properties?.Filters?.FirstOrDefault()?.Filter);
+        if (sourceFilter == null)
+        {
+            _logger.Error($"WeaponCopyChambers: Chambers filter of id {cloneId} is empty when copying for {id}!");
+            return;
+        }
         foreach (var chamber in DBItems![id].Properties!.Chambers!)
         {
-            chamber.Properties!.Filters!.ElementAt(0).Filter = _cloner.Clone(filter);
+            var chamberFilter = chamber.Properties?.Filters?.FirstOrDefault();
+            if (chamberFilter == null)
+            {
+                continue;
+            }
+            chamberFilter.Filter = _cloner.Clone(sourceFilter);
         }
     }
     public void MagCopyCartridges(MongoId id, MongoId cloneId)
@@ -844,7 +860,19 @@ public class MassivesoftCoreClass
             _logger.Error($"MagCopyCartridges: Cartridges of id {cloneId} not found when copying for {id}!");
             return;
         }
-        DBItems![id].Properties!.Cartridges!.ElementAt(0).Properties!.Filters!.ElementAt(0).Filter = _cloner.Clone(cloneItemTpl.Properties!.Cartridges!.ElementAt(0).Properties!.Filters!.ElementAt(0).Filter);
+        var sourceCartridgeFilter = _cloner.Clone(cloneItemTpl.Properties!.Cartridges!.FirstOrDefault()?.Properties?.Filters?.FirstOrDefault()?.Filter);
+        if (sourceCartridgeFilter == null)
+        {
+            _logger.Error($"MagCopyCartridges: Cartridges filter of id {cloneId} is empty when copying for {id}!");
+            return;
+        }
+        var targetFilter = DBItems![id].Properties!.Cartridges!.FirstOrDefault()?.Properties?.Filters?.FirstOrDefault();
+        if (targetFilter == null)
+        {
+            _logger.Error($"MagCopyCartridges: Cartridges filter of id {id} is empty!");
+            return;
+        }
+        targetFilter.Filter = sourceCartridgeFilter;
     }
     private void AddTraderAssortFromPreset(MongoId traderId, MongoId presetId, int traderLoyaltyLevel, BarterScheme[] barterSchemes, int buyRestrictionMax = 1000, bool unlimitedCount = true, int stackObjectsCount = 9999999)
     {
@@ -901,6 +929,7 @@ public class MassivesoftCoreClass
     }
     private void ProcessCompatibilityInfo()
     {
+        var emptyFilterSkips = new List<MongoId>();
         foreach (KeyValuePair<MongoId, TemplateItem> tplItemEntry in DBItems!)
         {
             var tplItem = tplItemEntry.Value;
@@ -918,15 +947,17 @@ public class MassivesoftCoreClass
             {
                 foreach (Slot slot in tplItem.Properties.Slots)
                 {
-                    if (slot.Properties?.Filters?.ElementAt(0)?.Filter == null)
+                    var firstFilter = slot.Properties?.Filters?.FirstOrDefault();
+                    if (firstFilter?.Filter == null)
                     {
+                        TrackEmptyFilters(emptyFilterSkips, tplItemEntry.Key, slot.Properties?.Filters);
                         continue;
                     }
                     if (slot.Name != null)
                     {
-                        ApplyInfoCompatibility(slot.Name, slot.Properties!.Filters!.ElementAt(0).Filter!);
+                        ApplyInfoCompatibility(slot.Name, firstFilter.Filter);
                     }
-                    ApplyInfoCompatibility(strAllSlots, slot.Properties!.Filters!.ElementAt(0).Filter!);
+                    ApplyInfoCompatibility(strAllSlots, firstFilter.Filter);
                 }
             }
             // Process Chambers
@@ -934,10 +965,13 @@ public class MassivesoftCoreClass
             {
                 foreach (Slot chamber in tplItem.Properties.Chambers)
                 {
-                    if (chamber.Properties?.Filters?.ElementAt(0)?.Filter != null)
+                    var firstFilter = chamber.Properties?.Filters?.FirstOrDefault();
+                    if (firstFilter?.Filter == null)
                     {
-                        ApplyInfoCompatibility(strAmmo, chamber.Properties.Filters.ElementAt(0).Filter!);
+                        TrackEmptyFilters(emptyFilterSkips, tplItemEntry.Key, chamber.Properties?.Filters);
+                        continue;
                     }
+                    ApplyInfoCompatibility(strAmmo, firstFilter.Filter);
                 }
             }
             // Process Cartridges
@@ -945,12 +979,28 @@ public class MassivesoftCoreClass
             {
                 foreach (Slot cart in tplItem.Properties.Cartridges)
                 {
-                    if (cart.Properties?.Filters?.ElementAt(0)?.Filter != null)
+                    var firstFilter = cart.Properties?.Filters?.FirstOrDefault();
+                    if (firstFilter?.Filter == null)
                     {
-                        ApplyInfoCompatibility(strAmmo, cart.Properties.Filters.ElementAt(0).Filter!);
+                        TrackEmptyFilters(emptyFilterSkips, tplItemEntry.Key, cart.Properties?.Filters);
+                        continue;
                     }
+                    ApplyInfoCompatibility(strAmmo, firstFilter.Filter);
                 }
             }
+        }
+        if (emptyFilterSkips.Count > 0)
+        {
+            _logger.Warning($"ProcessCompatibilityInfo: {emptyFilterSkips.Count} slot/chamber/cartridge filter list(s) were empty (not null) and were skipped; first item id: {emptyFilterSkips[0]}. These items are not from Massivesoft db files - check which mod registered them.");
+        }
+    }
+
+    // Filters being null is normal data; an empty (non-null) list is what crashes ElementAt, so only that is reported
+    private void TrackEmptyFilters(List<MongoId> skips, MongoId itemId, IEnumerable<SlotFilter>? filters)
+    {
+        if (filters != null && !filters.Any())
+        {
+            skips.Add(itemId);
         }
     }
 
@@ -993,7 +1043,13 @@ public class MassivesoftCoreClass
                 _logger.Error($"AddScriptedConflictingList: Slot {tgtSlotName} of id {item.Id} is invalid when adding to {itemId}!");
                 continue;
             }
-            HashSet<MongoId> filters = _cloner.Clone(tgtSlot.Properties.Filters.ElementAt(0).Filter)!;
+            var firstFilter = tgtSlot.Properties.Filters.FirstOrDefault();
+            if (firstFilter?.Filter == null)
+            {
+                _logger.Error($"AddScriptedConflictingList: Slot {tgtSlotName} of id {item.Id} has an empty filter list when adding to {itemId}!");
+                continue;
+            }
+            HashSet<MongoId> filters = _cloner.Clone(firstFilter.Filter)!;
             if (item.ItemsAddToSlot != null && item.ItemsAddToSlot.Length > 0)
             {
                 filters.UnionWith(Array.ConvertAll(item.ItemsAddToSlot, tpl => (MongoId)tpl));
