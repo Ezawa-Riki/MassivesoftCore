@@ -1,15 +1,18 @@
+using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
-using SPTarkov.Server.Core.Models.Eft.Common;
+using SPTarkov.Server.Core.Models.Spt.Tables.Globals;
 using SPTarkov.Server.Core.Models.Eft.Hideout;
-using SPTarkov.Server.Core.Models.Utils;
+using SPTarkov.Server.Core.Models.Spt.Tables;
 
 namespace MassivesoftCore.Services;
 
 [Injectable(InjectionType.Singleton)]
 public class ItemContentService(
     ISptLogger<ItemContentService> logger,
-    CoreDatabase db)
+    GlobalTable globals,
+    HideoutTable hideout,
+    LocaleTable localeTable)
 {
     internal void ApplyBuffsAndCrafts(AdvancedNewItemFromCloneDetails details)
     {
@@ -37,29 +40,29 @@ public class ItemContentService(
         }
     }
 
-    public void AddBuffs(Dictionary<string, Buff[]> buffs)
+    public void AddBuffs(Dictionary<string, List<StimulatorBuff>> buffs)
     {
-        foreach (KeyValuePair<string, Buff[]> buff in buffs)
+        foreach (KeyValuePair<string, List<StimulatorBuff>> buff in buffs)
         {
-            db.Buffs.TryAdd(buff.Key, buff.Value);
+            globals.Configuration.Health.Effects.Stimulator.Buffs.TryAdd(buff.Key, buff.Value);
         }
     }
 
     public void AddCrafts(HideoutProduction[] crafts)
     {
-        if (db.Crafts == null)
+        if (hideout.Production.Recipes == null)
         {
             logger.Error("AddCrafts: Hideout production recipes are unavailable.");
             return;
         }
-        db.Crafts.AddRange(crafts);
+        hideout.Production.Recipes.AddRange(crafts);
     }
 
     public void AddLocales(Dictionary<string, Dictionary<string, string>> locales)
     {
         foreach (var lang in locales)
         {
-            if (db.Locales.Global.TryGetValue(lang.Key, out var lazyloadedValue))
+            if (localeTable.Global.TryGetValue(lang.Key, out var lazyloadedValue))
             {
                 lazyloadedValue.AddTransformer(lazyloadedLocaleData =>
                 {

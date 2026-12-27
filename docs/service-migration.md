@@ -1,5 +1,7 @@
 # Service 拆分与 API 迁移指南
 
+> 本文记录 SPT 4.x 阶段的拆分。5.0 已移除 CoreDatabase 并更改加载时序，请以 [SPT 5.0 迁移记录](spt-5-migration.md) 为准。
+
 ## 子 Mod 如何迁移
 
 原来的 `MassivesoftCoreClass` 已移除。引用新 DLL 后，添加 `using MassivesoftCore.Services;`，把构造函数中的依赖换成实际用到的服务，并重新编译子 Mod。程序集名称不变。原有 JSON 模型仍位于 `MassivesoftCore`，无需改 JSON 文件。

@@ -1,9 +1,10 @@
+using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Enums;
-using SPTarkov.Server.Core.Models.Utils;
+using SPTarkov.Server.Core.Models.Spt.Tables;
 using SPTarkov.Server.Core.Utils.Cloners;
 
 namespace MassivesoftCore.Services;
@@ -11,7 +12,8 @@ namespace MassivesoftCore.Services;
 [Injectable(InjectionType.Singleton)]
 public class TraderAssortService(
     ISptLogger<TraderAssortService> logger,
-    CoreDatabase db,
+    TradersTable traders,
+    GlobalTable globals,
     ICloner cloner)
 {
     private readonly List<MongoId> _loadedAssorts = [];
@@ -168,7 +170,7 @@ public class TraderAssortService(
     }
 
     private bool TryGetTrader(string traderId, out Trader? trader) =>
-        db.Traders.TryGetValue(new MongoId(traderId), out trader);
+        traders.TryGetValue(new MongoId(traderId), out trader);
 
     public void QueuePreset(string traderId, MongoId presetId, int traderLoyaltyLevel, BarterScheme[] barterSchemes, int buyRestrictionMax = 1000, bool unlimitedCount = true, int stackObjectsCount = 9999999)
     {
@@ -181,6 +183,7 @@ public class TraderAssortService(
         {
             AddTraderAssortFromPreset(offer);
         }
+        _pendingPresets.Clear();
     }
 
     private void AddTraderAssortFromPreset(PendingPreset offer)
@@ -192,7 +195,7 @@ public class TraderAssortService(
             logger.Error($"QueuePreset: Trader with id {traderId} not found when adding {presetId}!");
             return;
         }
-        if (db.Presets.TryGetValue(presetId, out Preset? preset) != true)
+        if (globals.ItemPresets.TryGetValue(presetId, out Preset? preset) != true)
         {
             logger.Error($"QueuePreset: Weapon Preset of id {presetId} does not exist!");
             return;

@@ -1,15 +1,16 @@
+using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Eft.Common;
-using SPTarkov.Server.Core.Models.Utils;
+using SPTarkov.Server.Core.Models.Spt.Tables;
 
 namespace MassivesoftCore.Services;
 
 [Injectable(InjectionType.Singleton)]
 public class MasteryService(
     ISptLogger<MasteryService> logger,
-    CoreDatabase db)
+    GlobalTable globals)
 {
     internal void ApplyMasteries(AdvancedNewItemFromCloneDetails details)
     {
@@ -29,7 +30,7 @@ public class MasteryService(
         }
         if (details.CloneMasteries)
         {
-            string cloneId = details.WeaponCloneMasteriesID ?? details.ItemTplToClone!.ToString()!;
+            MongoId cloneId = details.WeaponCloneMasteriesID ?? details.ItemTplToClone;
             CopyMastery(details.NewId, cloneId);
         }
     }
@@ -39,16 +40,7 @@ public class MasteryService(
         var templates = section.Templates.Select(id => new MongoId(id)).ToList();
         if (TryGetMastery(section.Name, out var existing))
         {
-            if (existing!.Templates is List<MongoId> ids)
-            {
-                foreach (var id in templates)
-                {
-                    if (!ids.Contains(id))
-                    {
-                        ids.Add(id);
-                    }
-                }
-            }
+            existing!.Templates = existing.Templates.Union(templates).ToArray();
             return;
         }
 
@@ -59,14 +51,14 @@ public class MasteryService(
             Level3 = section.Level3,
             Templates = templates
         };
-        var configuration = db.Globals.Configuration;
+        var configuration = globals.Configuration;
         configuration.Mastering = configuration.Mastering.Append(mastery).ToArray();
     }
 
     public bool TryGetMastery(string masteryName, out Mastering? outMastering)
     {
         outMastering = null;
-        foreach (Mastering mastering in db.Globals.Configuration.Mastering)
+        foreach (Mastering mastering in globals.Configuration.Mastering)
         {
             if (mastering.Name == masteryName)
             {
@@ -80,16 +72,13 @@ public class MasteryService(
     public void CopyMastery(MongoId itemId, MongoId itemCopyId)
     {
 
-        foreach (Mastering mastering in db.Globals.Configuration.Mastering)
+        foreach (Mastering mastering in globals.Configuration.Mastering)
         {
             if (mastering.Templates.Contains(itemCopyId))
             {
-                if (mastering.Templates is List<MongoId> tpls)
+                if (!mastering.Templates.Contains(itemId))
                 {
-                    if (!tpls.Contains(itemId))
-                    {
-                        tpls.Add(itemId);
-                    }
+                    mastering.Templates = [.. mastering.Templates, itemId];
                 }
                 return;
             }

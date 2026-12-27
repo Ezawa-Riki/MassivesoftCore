@@ -2,13 +2,16 @@
 
 本文档介绍 `MassivesoftCore` 暴露给子 mod 使用的 JSON 反序列化字段。核心类型是 `AdvancedNewItemFromCloneDetails`，它继承自 SPT 的 `NewItemFromCloneDetails`，并额外提供交易员上架、预设、槽位、兼容性、技能熟练度、Buff、制作、语言文本等扩展字段。
 
+新增的属性覆盖、数值表达式、ID 集合运算、槽位结构与外部兼容规则详见 [物品编辑指南](item-editing.md)。
+
 ## 基本规则
 
 - JSON 字段名以源码里的 `JsonPropertyName` 为准，大小写敏感。
-- 未填写的布尔字段默认为 `false`。
+- `modSlot`、`tgtSlotName`、`newSlotName` 和新式槽位规则均使用完整的 `_name`，区分大小写。`mod_scope` 不能简写成 `scope`，`Holster` 等原本没有 `mod_` 的槽位保持原名。
+- 本库新增的布尔开关通常默认为 `false`。SPT 5.0 的 `addToHandbook`、`addToFleaPriceDb`、`addToWeaponShelf` 默认为 `true`。
 - 未填写的可空字段默认为 `null`，通常表示“不处理该功能”或“使用克隆来源作为默认来源”。
 - 物品 ID、商人 ID、预设 ID 等一般是 EFT/SPT 的 24 位 MongoId 字符串。
-- `newId` 是必填字段，用来表示新物品模板 ID。
+- `newId` 和 `itemTplToClone` 均必填。SPT 5.0 的 ID、父类和物品名处理见 [迁移记录](spt-5-migration.md)。
 - 继承自 `NewItemFromCloneDetails` 的字段仍然可用，例如克隆来源、父级、Handbook、价格、模板属性覆盖等字段；本文主要说明 MassivesoftCore 新增或重映射的字段。
 
 ## AdvancedNewItemFromCloneDetails
@@ -18,6 +21,8 @@
 | 字段 | 类型 | 默认值 | 作用 |
 | --- | --- | --- | --- |
 | `newId` | `string` | 必填 | 新物品模板 ID。必须唯一，重复会报错并停止创建该物品。 |
+| `overrideProperties` | `object` | `null` | 覆盖指定模板属性。`Slots`、`Chambers`、`Cartridges` 在这里整组替换，空数组表示清空。 |
+| `modifySlots` | `object` | `null` | 按集合调整槽位结构，随后用 `override` 按最终槽位名修改属性。`Filter` 使用与 `modifyArrays` 相同的操作对象。 |
 
 ### 交易员上架
 

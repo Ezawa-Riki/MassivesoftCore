@@ -1,14 +1,15 @@
+using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.Models.Eft.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
-using SPTarkov.Server.Core.Models.Utils;
+using SPTarkov.Server.Core.Models.Spt.Tables;
 
 namespace MassivesoftCore.Services;
 
 [Injectable(InjectionType.Singleton)]
 public class PresetService(
     ISptLogger<PresetService> logger,
-    CoreDatabase db)
+    GlobalTable globals)
 {
     internal void ApplyPresets(AdvancedNewItemFromCloneDetails details)
     {
@@ -34,7 +35,7 @@ public class PresetService(
         {
             item.ParentId = item.ParentId?.ToLower();
         }
-        if (!db.Presets.TryAdd(preset.Id, preset))
+        if (!globals.ItemPresets.TryAdd(preset.Id, preset))
         {
             logger.Error($"AddPreset: Weapon preset of id {preset.Id} already exist!");
         }

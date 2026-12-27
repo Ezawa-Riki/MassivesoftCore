@@ -1,17 +1,20 @@
+using MassivesoftCore.Editing;
+using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.Models.Common;
-using SPTarkov.Server.Core.Models.Utils;
-using SPTarkov.Server.Core.Services.Mod;
+using SPTarkov.Server.Core.Models.Spt.Tables;
+using SPTarkov.Server.Core.Services.Modding.Custom;
 
 namespace MassivesoftCore.Services;
 
 [Injectable(InjectionType.Singleton)]
 public class ItemCreationService(
     ISptLogger<ItemCreationService> logger,
-    CoreDatabase db,
+    TemplateTable templates,
     CustomItemService customItems,
     TraderAssortService traders,
     ItemSlotService slots,
+    ItemPropertyService properties,
     CompatibilityService compatibility,
     MasteryService masteries,
     PresetService presets,
@@ -31,69 +34,76 @@ public class ItemCreationService(
             return;
         }
 
-        customItems.CreateItemFromClone(details);
+        PreparedItem prepared;
+        try
+        {
+            prepared = properties.Prepare(details);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
+        {
+            logger.Error($"Invalid item edits for {details.NewId}: {ex.Message}");
+            return;
+        }
+
+        var result = customItems.CreateItemFromClone(details);
+        if (!result.Success || !templates.Items.ContainsKey(details.NewId))
+        {
+            logger.Error($"Failed to clone {details.NewId}: {string.Join("; ", result.Errors)}");
+            return;
+        }
+        var item = templates.Items[details.NewId];
+        item.Properties = prepared.BaseProperties;
         traders.ApplyOffer(details, traderId);
-        slots.ApplySlots(details);
-        compatibility.RegisterModSlots(details);
+
+        item.Properties = prepared.Properties;
         masteries.ApplyMasteries(details);
         presets.ApplyPresets(details);
-        compatibility.ApplyAmmoSettings(details);
+        prepared.ApplyArrays(ArrayStage.Chambers);
+        prepared.ApplyArrays(ArrayStage.Cartridges);
+        prepared.ApplyArrays(ArrayStage.Other);
         content.ApplyBuffsAndCrafts(details);
         traders.ApplyAdditionalAssort(details, traderId);
-
-        if (details.ScriptedConflictingInfos != null)
-        {
-            compatibility.AddScriptedConflicts(details.NewId, details.ScriptedConflictingInfos);
-        }
+        prepared.ApplyArrays(ArrayStage.Conflicts);
         if (details.AdditionalLocales != null)
-        {
             content.AddLocales(details.AdditionalLocales);
-        }
 
-        slots.ApplyInventorySlots(details);
-        slots.UpdateSlotIds(details.NewId);
+        compatibility.RegisterItem(prepared.Rules);
+        slots.CommitSlotIds(details.NewId, prepared.SlotIds);
         _loadedItems.Add(details.NewId);
     }
 
     private bool TryPrepareClone(AdvancedNewItemFromCloneDetails details)
     {
-        if (_loadedItems.Contains(details.NewId))
+        if (details.NewId.IsEmpty || _loadedItems.Contains(details.NewId) || templates.Items.ContainsKey(details.NewId))
         {
-            logger.Error($"AdvancedCreateItemFromClone: Id {details.NewId} duplicated!");
+            logger.Error($"AdvancedCreateItemFromClone: Empty or duplicate ID {details.NewId}!");
             return false;
         }
-        if (details.ItemTplToClone == null)
+        if (details.ItemTplToClone.IsEmpty || !templates.Items.TryGetValue(details.ItemTplToClone, out var source))
         {
-            logger.Error($"AdvancedCreateItemFromClone: AdvancedNewItemFromCloneDetails of id {details.NewId} has null ItemTplToClone!");
+            logger.Error($"Cannot clone {details.NewId}: source {details.ItemTplToClone} not found.");
             return false;
         }
-        if (db.Items.ContainsKey(details.ItemTplToClone.ToString()!) != true)
+        if (details.ParentId.IsEmpty)
         {
-            logger.Error($"AdvancedCreateItemFromClone: AdvancedNewItemFromCloneDetails of id {details.NewId} has invalid ItemTplToClone!");
-            return false;
+            details.ParentId = source.Parent;
         }
-
-        details.ParentId ??= db.Items[details.ItemTplToClone.ToString()!].Parent;
-
-        if (details.HandbookParentId == null)
+        if (details.AddToHandbook && details.HandbookParentId == null)
         {
-            if (TryGetHandbookParent(details.ItemTplToClone.ToString()!, out MongoId parentId))
+            if (!TryGetHandbookParent(details.ItemTplToClone, out var parentId))
             {
-                details.HandbookParentId = parentId;
-            }
-            else
-            {
-                logger.Error($"AdvancedCreateItemFromClone: TryGetHandbookParent of id {details.ItemTplToClone} failed!");
+                logger.Error($"No handbook parent for {details.ItemTplToClone}.");
                 return false;
             }
+            details.HandbookParentId = parentId;
         }
         return true;
     }
 
     public bool TryGetHandbookParent(MongoId id, out MongoId parentId)
     {
-        parentId = "";
-        foreach (var hb in db.Handbook)
+        parentId = MongoId.Empty();
+        foreach (var hb in templates.Handbook.Items)
         {
             if (hb.Id == id)
             {

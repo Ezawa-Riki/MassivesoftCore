@@ -1,3 +1,4 @@
+using TemplateItemProperties = SPTarkov.Server.Core.Models.Eft.Common.Tables.TemplateItemProperties;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
@@ -42,6 +43,14 @@ var itemSchema = (JsonObject)serializerOptions.GetJsonSchemaAsNode(
     typeof(AdvancedNewItemFromCloneDetails),
     exporterOptions);
 
+// Retain completion for SPT fields while allowing sparse patches and selector paths.
+var properties = itemSchema["properties"]!.AsObject();
+var patch = serializerOptions.GetJsonSchemaAsNode(typeof(TemplateItemProperties), exporterOptions).AsObject();
+PrefixLocalReferences(patch, "#/properties/overrideProperties");
+AllowPartialObjects(patch);
+properties["overrideProperties"] = patch;
+ConfigureEdits(properties);
+AddRequiredProperty(itemSchema, "newId");
 AddRequiredProperty(itemSchema, "itemTplToClone");
 itemSchema["allOf"] = BuildBusinessRules();
 itemSchema["$comment"] =
@@ -339,4 +348,67 @@ static JsonArray StringArray(params string[] values)
     }
 
     return array;
+}
+
+static void AllowPartialObjects(JsonNode? node)
+{
+    if (node is JsonObject obj)
+    {
+        obj.Remove("required");
+        if (obj["additionalProperties"] is JsonValue) obj.Remove("additionalProperties");
+        foreach (var (_, child) in obj) AllowPartialObjects(child);
+    }
+    else if (node is JsonArray array)
+    {
+        foreach (var child in array) AllowPartialObjects(child);
+    }
+}
+
+static void ConfigureEdits(JsonObject properties)
+{
+    var groups = StringArray("Slots", "Chambers", "Cartridges");
+    properties["references"]!["additionalProperties"]!["pattern"] = "^[0-9a-fA-F]{24}$";
+    properties["modifyProperties"]!["additionalProperties"]!["maxLength"] = 1024;
+    properties["modifySlots"]!["propertyNames"] = new JsonObject { ["enum"] = groups };
+    var slot = properties["modifySlots"]!["additionalProperties"]!["properties"]!;
+    slot["copy"]!["items"]!["properties"]!["onConflict"]!["enum"] = StringArray("error", "skip", "replace");
+    // Slots created by this library do not need user-supplied _id or _parent.
+    var add = properties["addSlots"]!["items"]!.DeepClone();
+    add["required"] = StringArray("_name", "_props");
+    slot["add"]!["items"] = add;
+    foreach (var group in groups)
+    {
+        var replacement = properties["overrideProperties"]!["properties"]![group!.GetValue<string>()]!;
+        replacement["type"] = StringArray("array", "string", "null");
+        replacement["pattern"] = @"^\$[^.]+\.(Slots|Chambers|Cartridges)(\[[^\[\]]+\])?$";
+    }
+
+    var named = slot["override"]!;
+    named["propertyNames"] = new JsonObject { ["pattern"] = @"^([^\[\].*]+\*?|\*)$" };
+    var patch = add.DeepClone().AsObject();
+    patch.Remove("required");
+    patch["minProperties"] = 1;
+    var fields = patch["properties"]!.AsObject();
+    foreach (var key in new[] { "_name", "_id", "_parent" }) fields.Remove(key);
+    var props = fields["_props"]!.AsObject();
+    props.Remove("required");
+    var propFields = props["properties"]!.AsObject();
+    propFields.Remove("filters", out var filters);
+    fields["Filter"] = new JsonObject
+    {
+        ["$ref"] = "#/properties/modifyArrays/additionalProperties",
+        ["minProperties"] = 1
+    };
+    var paths = new JsonObject();
+    foreach (var (name, field) in propFields)
+        paths[@"^_props\." + name + "$"] = field!.DeepClone();
+    foreach (var (name, field) in filters!["items"]!["properties"]!.AsObject())
+        paths[@"^_props\.filters\[(\d+|\*)\]\." + name + "$"] =
+            (name == "Filter" ? fields["Filter"] : field)!.DeepClone();
+    patch["patternProperties"] = paths;
+    named["additionalProperties"] = patch;
+    properties["modifyArrays"]!["additionalProperties"]!["properties"]!["override"] =
+        new JsonObject { ["type"] = StringArray("string", "array"), ["items"] = new JsonObject { ["type"] = "string" } };
+    foreach (string name in new[] { "inherit", "addTo" })
+        properties["compatibility"]!["properties"]![name]!["items"]!["properties"]!["collections"]!["items"]!["enum"] = groups.DeepClone();
 }

@@ -1,13 +1,54 @@
+using System.Text.Json.Nodes;
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
-using SPTarkov.Server.Core.Models.Eft.Common;
+using SPTarkov.Server.Core.Models.Spt.Tables.Globals;
 using SPTarkov.Server.Core.Models.Eft.Hideout;
 using SPTarkov.Server.Core.Models.Spt.Mod;
+using SPTarkov.Server.Core.Models.Spt.Tables;
 using System.Text.Json.Serialization;
 
 namespace MassivesoftCore;
 
 public record AdvancedNewItemFromCloneDetails : NewItemFromCloneDetails
 {
+    public AdvancedNewItemFromCloneDetails() { }
+
+    // SPT requires parent, name and locales. Older configs only supply the two IDs.
+    [JsonConstructor, SetsRequiredMembers]
+    public AdvancedNewItemFromCloneDetails(MongoId newId, MongoId itemTplToClone)
+    {
+        if (newId.IsEmpty || itemTplToClone.IsEmpty)
+        {
+            throw new JsonException("newId and itemTplToClone must both be non-empty MongoIds.");
+        }
+
+        NewId = newId;
+        ItemTplToClone = itemTplToClone;
+        ParentId = MongoId.Empty(); // Resolved from the source template before cloning.
+        NewItemName = $"massivesoft_{newId}";
+        Locales = [];
+    }
+
+    // Preserve presence separately from default values on SPT's typed base property.
+    [JsonPropertyName("overrideProperties")]
+    public new JsonObject? OverrideProperties { get; set; }
+
+    [JsonPropertyName("references")]
+    public Dictionary<string, string>? References { get; set; }
+
+    [JsonPropertyName("modifyProperties")]
+    public Dictionary<string, string>? ModifyProperties { get; set; }
+
+    [JsonPropertyName("modifyArrays")]
+    public Dictionary<string, ArrayEdit>? ModifyArrays { get; set; }
+
+    [JsonPropertyName("modifySlots")]
+    public Dictionary<string, SlotEdit>? ModifySlots { get; set; }
+
+    [JsonPropertyName("compatibility")]
+    public CompatibilityEdit? Compatibility { get; set; }
 
     //Trade infos
     [JsonPropertyName("addtoTraders")]
@@ -92,7 +133,7 @@ public record AdvancedNewItemFromCloneDetails : NewItemFromCloneDetails
     public virtual bool AddBuffs { get; set; } = false;
 
     [JsonPropertyName("buffs")]
-    public virtual Dictionary<string, Buff[]>? Buffs { get; set; }
+    public virtual Dictionary<string, List<StimulatorBuff>>? Buffs { get; set; }
 
     //Add hideout crafting productions
     [JsonPropertyName("addCrafts")]
@@ -131,8 +172,4 @@ public record AdvancedNewItemFromCloneDetails : NewItemFromCloneDetails
 
     [JsonPropertyName("addToHolsterWeaponSlot")]
     public virtual bool AddToHolsterWeaponSlot { get; set; } = false;
-
-    // Required item identifier
-    [JsonPropertyName("newId")]
-    public override required string NewId { get; set; }
 }

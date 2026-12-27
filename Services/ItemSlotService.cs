@@ -1,117 +1,25 @@
+using System.Security.Cryptography;
+using System.Text;
+using MassivesoftCore.Editing;
+using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
-using SPTarkov.Server.Core.Models.Utils;
-using SPTarkov.Server.Core.Utils.Cloners;
+using SPTarkov.Server.Core.Models.Spt.Tables;
 
 namespace MassivesoftCore.Services;
 
 [Injectable(InjectionType.Singleton)]
 public class ItemSlotService(
     ISptLogger<ItemSlotService> logger,
-    CoreDatabase db,
-    ICloner cloner)
+    TemplateTable templates)
 {
     public MongoId PlayerInventoryId { get; set; } = new MongoId("55d7217a4bdc2d86028b456d");
-
-    internal void ApplySlots(AdvancedNewItemFromCloneDetails details)
-    {
-        if (details.CopySlot)
-        {
-            if (details.CopySlotsInfo == null)
-            {
-                logger.Error($"AdvancedCreateItemFromClone: AdvancedNewItemFromCloneDetails of id {details.NewId} has invalid copySlots!");
-            }
-            else
-            {
-                CopySlots(details.NewId, details.CopySlotsInfo);
-            }
-        }
-        if (details.AddSlot)
-        {
-            if (details.SlotsToAdd == null)
-            {
-                logger.Error($"AdvancedCreateItemFromClone: AdvancedNewItemFromCloneDetails of id {details.NewId} has invalid addSlots!");
-            }
-            else
-            {
-                AddSlots(details.NewId, details.SlotsToAdd);
-            }
-        }
-    }
-
-    internal void ApplyInventorySlots(AdvancedNewItemFromCloneDetails details)
-    {
-        if (details.AddToPrimaryWeaponSlot)
-        {
-            AddToSlot(details.NewId, db.Items[PlayerInventoryId], "FirstPrimaryWeapon");
-            AddToSlot(details.NewId, db.Items[PlayerInventoryId], "SecondPrimaryWeapon");
-        }
-        if (details.AddToHolsterWeaponSlot)
-        {
-            AddToSlot(details.NewId, db.Items[PlayerInventoryId], "Holster");
-        }
-    }
-
-    private void CopySlots(MongoId itemId, CopySlotInfo[] copySlotInfos)
-    {
-        var slots = db.Items[itemId].Properties!.Slots!;
-        List<Slot> newslots = new List<Slot>();
-        foreach (var item in copySlotInfos)
-        {
-            string tgtSlotName = item.TgtSlotName ?? item.NewSlotName;
-
-            if (!TryGetSlot(item.Id, tgtSlotName, out Slot? tgtSlot))
-            {
-                logger.Error($"CopySlots: Slot {tgtSlotName} of id {item.Id} not found when adding to {itemId}!");
-                continue;
-            }
-            if (tgtSlot!.Properties == null || tgtSlot!.Properties.Filters == null)
-            {
-                logger.Error($"CopySlots: Slot {tgtSlotName} of id {item.Id} is invalid when adding to {itemId}!");
-                continue;
-            }
-            IEnumerable<SlotFilter> filters = cloner.Clone(tgtSlot.Properties.Filters)!;
-            if (item.ItemsAddToSlot != null && item.ItemsAddToSlot.Length > 0)
-            {
-                filters!.ElementAt(0).Filter!.UnionWith(Array.ConvertAll(item.ItemsAddToSlot, tpl => (MongoId)tpl));
-            }
-
-            Slot newslot = new Slot
-            {
-                Name = item.NewSlotName,
-                Id = MongoId.Empty(),
-                Parent = itemId,
-                Properties = new SlotProperties
-                {
-                    Filters = filters
-                },
-                Required = item.Required ?? tgtSlot.Required,
-                MergeSlotWithChildren = tgtSlot.MergeSlotWithChildren,
-                Prototype = tgtSlot.Prototype
-            };
-            newslots.Add(newslot);
-        }
-        if (slots is List<Slot> slotsList)
-        {
-            slotsList.AddRange(newslots);
-        }
-
-    }
-
-    private void AddSlots(MongoId itemId, Slot[] newSlots)
-    {
-        var slots = db.Items[itemId].Properties?.Slots;
-        if (slots is List<Slot> slotsList)
-        {
-            slotsList.AddRange(newSlots);
-        }
-    }
 
     public bool TryGetSlot(MongoId itemId, string slotName, out Slot? slotOut)
     {
         slotOut = null;
-        if (db.Items.TryGetValue(itemId, out TemplateItem? tplItem) != true)
+        if (templates.Items.TryGetValue(itemId, out TemplateItem? tplItem) != true)
         {
             logger.Error($"TryGetSlot: Item of id {itemId} not found!");
             return false;
@@ -151,7 +59,7 @@ public class ItemSlotService(
         {
             if (slotName == slot.Name)
             {
-                slot.Properties!.Filters!.ElementAtOrDefault(0)!.Filter!.Add(modId);
+                foreach (var filter in slot.Properties.Filters) filter.Filter.Add(modId);
                 return;
             }
         }
@@ -160,35 +68,58 @@ public class ItemSlotService(
 
     public void UpdateSlotIds(MongoId id)
     {
-        TemplateItem item = db.Items[id];
+        CommitSlotIds(id, PlanSlotIds(id, templates.Items[id].Properties));
+    }
 
-        int indexNumber = 0;
-        if (HasSlots(item))
+    internal void CommitSlotIds(MongoId id, List<(Slot Slot, MongoId Id)> assignments)
+    {
+        foreach (var (slot, slotId) in assignments)
         {
-            indexNumber = 0;
-            foreach (Slot s in item.Properties!.Slots!)
+            slot.Parent = id;
+            slot.Id = slotId;
+            _slotOwners[slotId] = id;
+        }
+    }
+
+    private static readonly string[] Groups = ["Slots", "Chambers", "Cartridges"];
+    private readonly Dictionary<MongoId, MongoId> _slotOwners = [];
+    private bool _indexed;
+
+    internal List<(Slot Slot, MongoId Id)> PlanSlotIds(MongoId id, TemplateItemProperties props)
+    {
+        if (!_indexed)
+        {
+            foreach (var (owner, item) in templates.Items)
             {
-                s.Parent = id;
-                s.Id = id.ToString().Substring(0, 21) + 'a' + indexNumber.ToString("X2");
+                if (item.Properties == null) continue;
+                foreach (string group in Groups)
+                    foreach (var slot in EditContext.Group(item.Properties, group))
+                        _slotOwners.TryAdd(slot.Id, owner);
+            }
+            _indexed = true;
+        }
+        if (_slotOwners.TryGetValue(id, out var other) && other != id)
+            throw new FormatException($"Item ID {id} is already a slot of {other}.");
+
+        List<(Slot, MongoId)> assignments = [];
+        var allocated = new HashSet<MongoId>();
+        foreach (string group in Groups)
+        {
+            Dictionary<string, int> occurrences = new(StringComparer.Ordinal);
+            foreach (var slot in EditContext.Group(props, group))
+            {
+                var name = slot.Name ?? "";
+                int ordinal = occurrences.GetValueOrDefault(name);
+                occurrences[name] = ordinal + 1;
+                var key = FormattableString.Invariant($"{id}:{group}:{name}:{ordinal}");
+                var hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
+                var slotId = new MongoId(Convert.ToHexStringLower(hash.AsSpan(0, 12)));
+                if (slotId == id || templates.Items.ContainsKey(slotId) || !allocated.Add(slotId)
+                    || (_slotOwners.TryGetValue(slotId, out var owner) && owner != id))
+                    throw new FormatException($"Slot ID collision for {key}: {slotId}");
+                assignments.Add((slot, slotId));
             }
         }
-        if (HasCartridges(item))
-        {
-            indexNumber = 0;
-            foreach (Slot s in item.Properties!.Cartridges!)
-            {
-                s.Parent = id;
-                s.Id = id.ToString().Substring(0, 21) + 'b' + indexNumber.ToString("X2");
-            }
-        }
-        if (HasChambers(item))
-        {
-            indexNumber = 0;
-            foreach (Slot s in item.Properties!.Chambers!)
-            {
-                s.Parent = id;
-                s.Id = id.ToString().Substring(0, 21) + 'c' + indexNumber.ToString("X2");
-            }
-        }
+        return assignments;
     }
 }

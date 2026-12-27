@@ -1,7 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
+    <SptPackageVersion>5.0.0-pre.202612031808</SptPackageVersion>
     <RootNamespace>MassivesoftCore</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -13,12 +14,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SPTarkov.Common" Version="4.0.1" />
-    <PackageReference Include="SPTarkov.DI" Version="4.0.1" />
-    <PackageReference Include="SPTarkov.Server.Core" Version="4.0.1" />
+    <PackageReference Include="SPTushonka.Common" Version="$(SptPackageVersion)" />
+    <PackageReference Include="SPTushonka.DI" Version="$(SptPackageVersion)" />
+    <PackageReference Include="SPTushonka.Server.Core" Version="$(SptPackageVersion)" />
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ItemEditChecks" />
     <Compile Remove="tools\**\*.cs" />
     <Content Remove="tools\**\*;schemas\**\*" />
     <None Remove="tools\**\*;schemas\**\*" />
