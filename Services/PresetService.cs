@@ -1,3 +1,5 @@
+// Registers assembled weapons in SPT's global preset table.
+
 using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.Models.Eft.Common;
@@ -6,11 +8,15 @@ using SPTarkov.Server.Core.Models.Spt.Tables;
 
 namespace MassivesoftCore.Services;
 
+/// <summary>Handles preset definitions independently of trader offers.</summary>
+/// <param name="logger">Reports missing definitions and duplicate preset IDs.</param>
+/// <param name="globals">Stores presets for later lookup by traders and other consumers.</param>
 [Injectable(InjectionType.Singleton)]
 public class PresetService(
     ISptLogger<PresetService> logger,
     GlobalTable globals)
 {
+    /// <summary>Validates and registers the supplied presets when the item enables preset registration.</summary>
     internal void ApplyPresets(AdvancedNewItemFromCloneDetails details)
     {
         if (details.AddToPreset)
@@ -29,6 +35,7 @@ public class PresetService(
         }
     }
 
+    /// <summary>Lowercases parent references in the supplied items, then inserts the preset unless its ID already exists.</summary>
     public void AddPreset(Preset preset)
     {
         foreach (var item in preset.Items)

@@ -1,3 +1,5 @@
+// Applies sparse JSON patches and numeric expressions to SPT properties.
+
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
@@ -6,8 +8,14 @@ using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 
 namespace MassivesoftCore.Editing;
 
+/// <summary>Performs typed property edits on an unpublished item or copied slot.</summary>
 internal static class PropertyEdits
 {
+    /// <summary>Patches only supplied members and protects slot identity fields.</summary>
+    /// <param name="target">Root object for relative property paths.</param>
+    /// <param name="edits">Sparse JSON values keyed by property path.</param>
+    /// <param name="options">SPT converters used to deserialize each value into its destination type.</param>
+    /// <param name="written">Optional shared list that detects overlapping slot edits across nested patches.</param>
     public static void Patch(object target, JsonObject? edits, JsonSerializerOptions options, List<Member>? written = null)
     {
         if (edits == null) return;
@@ -21,6 +29,7 @@ internal static class PropertyEdits
                 if (node is JsonObject nested && member.Value is { } existing &&
                     existing.GetType().IsClass && existing is not System.Collections.IEnumerable)
                 {
+                    // Reuse nested objects so omitted fields retain their source values.
                     Patch(existing, nested, options, written);
                     continue;
                 }
@@ -34,6 +43,7 @@ internal static class PropertyEdits
         }
     }
 
+    /// <summary>Unwraps nullable numbers and rejects enums and nonnumeric types.</summary>
     private static Type NumberType(Member member)
     {
         var type = Nullable.GetUnderlyingType(member.Type) ?? member.Type;
@@ -42,6 +52,7 @@ internal static class PropertyEdits
         return type;
     }
 
+    /// <summary>Reads a non-null numeric property as a double for expression evaluation.</summary>
     private static double ReadNumber(Member member)
     {
         NumberType(member);
@@ -49,6 +60,7 @@ internal static class PropertyEdits
             CultureInfo.InvariantCulture);
     }
 
+    /// <summary>Converts a result to the target type and rejects overflow or implicit rounding to integers.</summary>
     private static object ConvertNumber(double result, Type type)
     {
         if (type == typeof(float) && !float.IsFinite((float)result))
@@ -58,10 +70,11 @@ internal static class PropertyEdits
         return Convert.ChangeType(result, type, CultureInfo.InvariantCulture);
     }
 
+    /// <summary>Evaluates every formula against one snapshot and rejects multiple writes to the same member.</summary>
     public static void Calculate(EditContext context, Dictionary<string, string>? edits)
     {
         if (edits == null) return;
-        // Defer all writes so a formula cannot see another formula's output.
+        // Delay writes so a width formula sees the original weight even if a weight formula runs first.
         List<(Member Member, object Result)> pending = [];
         foreach (var (path, expression) in edits)
         {
@@ -69,8 +82,10 @@ internal static class PropertyEdits
             {
                 foreach (var target in PropertyPath.Resolve(context.Draft, path))
                 {
+                    // Resolve the current value or a reference to exactly one numeric property.
                     double Read(string token)
                     {
+                        // Bind $value separately for each wildcard match.
                         if (token == "$value") return ReadNumber(target);
                         var matches = context.Read(token);
                         if (matches.Count != 1) throw new FormatException($"Expected one value from {token}.");

@@ -1,3 +1,5 @@
+// Resolves item references against a draft and the current SPT template table.
+
 using System.Text.RegularExpressions;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
@@ -5,10 +7,16 @@ using SPTarkov.Server.Core.Models.Spt.Tables;
 
 namespace MassivesoftCore.Editing;
 
+/// <summary>Provides the reference scope for one item registration.</summary>
+/// <param name="table">Templates already available in registration order.</param>
+/// <param name="config">Request containing the source, destination and local aliases.</param>
+/// <param name="draft">Unpublished properties used for $self reads.</param>
 internal sealed class EditContext(TemplateTable table, AdvancedNewItemFromCloneDetails config, TemplateItemProperties draft)
 {
+    /// <summary>Mutable properties of the new template during validation.</summary>
     public TemplateItemProperties Draft => draft;
 
+    /// <summary>Rejects reserved or malformed aliases and verifies that every configured source exists.</summary>
     public void ValidateAliases()
     {
         if (config.References == null) return;
@@ -20,6 +28,7 @@ internal sealed class EditContext(TemplateTable table, AdvancedNewItemFromCloneD
         }
     }
 
+    /// <summary>Converts a literal 24-digit hexadecimal ID without looking it up in the database.</summary>
     public static MongoId ParseId(string text)
     {
         if (text is not { Length: 24 } || !text.All(char.IsAsciiHexDigit))
@@ -27,6 +36,7 @@ internal sealed class EditContext(TemplateTable table, AdvancedNewItemFromCloneD
         return new MongoId(text);
     }
 
+    /// <summary>Resolves $base, $self, an alias or a template ID. External items must already be registered.</summary>
     public MongoId Item(string token)
     {
         MongoId id;
@@ -41,9 +51,11 @@ internal sealed class EditContext(TemplateTable table, AdvancedNewItemFromCloneD
         return id;
     }
 
+    /// <summary>Reads $self from the unpublished draft and all other sources from the template table.</summary>
     public TemplateItemProperties Properties(string token) =>
         token == "$self" ? Draft : table.Items[Item(token)].Properties;
 
+    /// <summary>Splits an item reference from its path and returns every matching property.</summary>
     public List<Member> Read(string reference)
     {
         int split = reference.IndexOf('.');
@@ -51,6 +63,7 @@ internal sealed class EditContext(TemplateTable table, AdvancedNewItemFromCloneD
         return PropertyPath.Resolve(Properties(reference[..split]), reference[(split + 1)..]);
     }
 
+    /// <summary>Selects one supported slot group, treating an absent collection as empty.</summary>
     public static IEnumerable<Slot> Group(TemplateItemProperties props, string name) => name switch
     {
         "Slots" => props.Slots ?? [],

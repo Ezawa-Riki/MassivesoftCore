@@ -1,18 +1,22 @@
+// Converts both generations of item JSON into a single registration plan.
+
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using SPTarkov.Server.Core.Models.Common;
 
 namespace MassivesoftCore.Services;
 
-// Translate both syntaxes without changing the caller's config or touching the database.
+/// <summary>Separates configuration translation from template lookup and mutation.</summary>
 internal static class ItemConfigurationNormalizer
 {
+    /// <summary>Builds a plan without modifying the original request. The inventory ID supplies the target for legacy equipment flags.</summary>
     internal static ItemEditPlan Normalize(AdvancedNewItemFromCloneDetails item, MongoId inventoryId,
         JsonSerializerOptions options)
     {
         var plan = new ItemEditPlan(new(), new(), new(), new(item.ModifySlots ?? []),
             new(item.ModifyArrays ?? []), item.Compatibility ?? new());
 
+        // Whole groups, individual slot fields and ID collections have different registration stages.
         foreach (var (path, value) in item.OverrideProperties ?? [])
         {
             if (path is "Slots" or "Chambers" or "Cartridges" && value != null)
@@ -35,6 +39,7 @@ internal static class ItemConfigurationNormalizer
             }
         }
 
+        // Preserve references to the clone source and draft even before the new template exists.
         string Source(MongoId id) => id == item.ItemTplToClone ? "$base" :
             id == item.NewId ? "$self" : $"$[{id}]";
 
@@ -80,6 +85,7 @@ internal static class ItemConfigurationNormalizer
         if (item.ScriptedConflictingInfos is { Length: > 0 } infos)
             MergeConflicts(plan.Arrays, infos, Source);
 
+        // Expand named patches into standard paths such as Slots[mod_stock].Filter.
         foreach (var (group, edit) in plan.Slots)
             foreach (var (selector, patch) in edit.Override)
                 AddSlotPatch(plan, group, selector, patch, options);
@@ -104,6 +110,7 @@ internal static class ItemConfigurationNormalizer
         return plan with { Compatibility = rules with { Inherit = [.. inherit], AddTo = [.. targets] } };
     }
 
+    /// <summary>Routes a named slot patch to the property or array editor and rejects duplicate destinations.</summary>
     private static void AddSlotPatch(ItemEditPlan plan, string group, string selector, JsonObject patch,
         JsonSerializerOptions options)
     {
@@ -132,6 +139,7 @@ internal static class ItemConfigurationNormalizer
         }
     }
 
+    /// <summary>Appends legacy filter references and explicit IDs to the existing ConflictingItems rule.</summary>
     internal static void MergeConflicts(Dictionary<string, ArrayEdit> arrays, ConflictingInfos[] infos,
         Func<MongoId, string> source)
     {
@@ -143,6 +151,7 @@ internal static class ItemConfigurationNormalizer
         };
     }
 
+    /// <summary>Sets the initial collection value while preserving additions and rejecting conflicting replacements.</summary>
     private static void SetArray(Dictionary<string, ArrayEdit> arrays, string path, JsonNode value)
     {
         var edit = arrays.GetValueOrDefault(path) ?? new ArrayEdit();

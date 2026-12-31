@@ -1,3 +1,5 @@
+// Registers optional item content in SPT's global, hideout and locale tables.
+
 using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
@@ -7,6 +9,11 @@ using SPTarkov.Server.Core.Models.Spt.Tables;
 
 namespace MassivesoftCore.Services;
 
+/// <summary>Adds stimulator effects, production recipes and localized strings supplied by submods.</summary>
+/// <param name="logger">Reports missing buff and recipe definitions.</param>
+/// <param name="globals">Stores the shared stimulator effects.</param>
+/// <param name="hideout">Supplies the production recipe list.</param>
+/// <param name="localeTable">Supplies lazy language tables for text overrides.</param>
 [Injectable(InjectionType.Singleton)]
 public class ItemContentService(
     ISptLogger<ItemContentService> logger,
@@ -14,6 +21,7 @@ public class ItemContentService(
     HideoutTable hideout,
     LocaleTable localeTable)
 {
+    /// <summary>Processes enabled content groups independently and logs missing definitions.</summary>
     internal void ApplyBuffsAndCrafts(AdvancedNewItemFromCloneDetails details)
     {
         if (details.AddBuffs)
@@ -40,6 +48,7 @@ public class ItemContentService(
         }
     }
 
+    /// <summary>Registers buff lists by key without replacing existing effects.</summary>
     public void AddBuffs(Dictionary<string, List<StimulatorBuff>> buffs)
     {
         foreach (KeyValuePair<string, List<StimulatorBuff>> buff in buffs)
@@ -48,6 +57,7 @@ public class ItemContentService(
         }
     }
 
+    /// <summary>Appends recipes to the hideout production list, logging an error if the list is unavailable.</summary>
     public void AddCrafts(HideoutProduction[] crafts)
     {
         if (hideout.Production.Recipes == null)
@@ -58,12 +68,14 @@ public class ItemContentService(
         hideout.Production.Recipes.AddRange(crafts);
     }
 
+    /// <summary>Registers text additions and overrides for each known language, keyed by locale entry.</summary>
     public void AddLocales(Dictionary<string, Dictionary<string, string>> locales)
     {
         foreach (var lang in locales)
         {
             if (localeTable.Global.TryGetValue(lang.Key, out var lazyloadedValue))
             {
+                // Defer the merge until SPT loads the language table.
                 lazyloadedValue.AddTransformer(lazyloadedLocaleData =>
                 {
                     foreach (var locale in lang.Value)

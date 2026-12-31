@@ -1,20 +1,30 @@
+// Evaluates numeric item expressions using a small arithmetic grammar.
+
 using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace MassivesoftCore.Editing;
 
-// Parse only numbers, template references and a fixed set of arithmetic functions.
+/// <summary>Parses one expression with built-in functions and caller-supplied numeric references.</summary>
+/// <param name="text">Expression to evaluate once.</param>
+/// <param name="read">Resolves a reference token in the current property context.</param>
 internal sealed partial class Formula(string text, Func<string, double> read)
 {
+    /// <summary>Zero-based offset of the next unread character.</summary>
     private int position;
+
+    /// <summary>Active expression levels, including parentheses and function arguments.</summary>
     private int depth;
 
+    /// <summary>Matches a decimal or scientific literal at the current offset.</summary>
     [GeneratedRegex(@"\G(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?", RegexOptions.CultureInvariant)]
     private static partial Regex Number();
 
+    /// <summary>Matches a dollar-prefixed item or value reference with optional property selectors.</summary>
     [GeneratedRegex(@"\G\$(?:[A-Za-z_]\w*|\[[0-9a-fA-F]{24}\])(?:\.[A-Za-z_]\w*(?:\[[^\[\]]+\])?)*")]
     private static partial Regex Reference();
 
+    /// <summary>Parses the entire input and rejects oversized expressions, trailing tokens and non-finite results.</summary>
     public double Evaluate()
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > 1024)
@@ -25,16 +35,20 @@ internal sealed partial class Formula(string text, Func<string, double> read)
         return Finite(value);
     }
 
+    /// <summary>Reports the current character position using one-based numbering.</summary>
     private FormatException Error() => new($"Invalid expression at position {position + 1}.");
 
+    /// <summary>Rejects infinities and NaN before they propagate to another operation.</summary>
     private static double Finite(double value) =>
         double.IsFinite(value) ? value : throw new ArithmeticException("Non-finite result or division by zero.");
 
+    /// <summary>Advances past whitespace between tokens.</summary>
     private void Skip()
     {
         while (position < text.Length && char.IsWhiteSpace(text[position])) position++;
     }
 
+    /// <summary>Consumes the requested character if it follows any whitespace.</summary>
     private bool Take(char c)
     {
         Skip();
@@ -43,6 +57,7 @@ internal sealed partial class Formula(string text, Func<string, double> read)
         return true;
     }
 
+    /// <summary>Evaluates addition and subtraction over products and enforces the nesting limit.</summary>
     private double Sum()
     {
         if (++depth > 32) throw new FormatException("Expression nested too deeply.");
@@ -57,6 +72,7 @@ internal sealed partial class Formula(string text, Func<string, double> read)
         return value;
     }
 
+    /// <summary>Evaluates multiplication, division and remainder from left to right before addition.</summary>
     private double Product()
     {
         double value = Atom();
@@ -69,6 +85,7 @@ internal sealed partial class Formula(string text, Func<string, double> read)
         }
     }
 
+    /// <summary>Applies unary signs to a number, reference, parenthesized sum or supported function call.</summary>
     private double Atom()
     {
         int sign = 1;

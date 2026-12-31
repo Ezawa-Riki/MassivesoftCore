@@ -1,3 +1,5 @@
+// Maps JSON property paths and selectors to actual members of SPT objects.
+
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Reflection;
@@ -7,22 +9,35 @@ using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 
 namespace MassivesoftCore.Editing;
 
+/// <summary>Identifies one property on a specific object instance.</summary>
+/// <param name="Owner">Object that supplies the current value.</param>
+/// <param name="Property">Reflection metadata for the serialized property.</param>
 internal readonly record struct Member(object Owner, PropertyInfo Property)
 {
+    /// <summary>Checks whether two resolved paths address the same property on the same instance.</summary>
     public bool SameTarget(Member other) => ReferenceEquals(Owner, other.Owner) && Property == other.Property;
+
+    /// <summary>Declared CLR type used when converting incoming values.</summary>
     public Type Type => Property.PropertyType;
+
+    /// <summary>Current value read from the owner.</summary>
     public object? Value => Property.GetValue(Owner);
+
+    /// <summary>Writes a value already converted to the declared property type.</summary>
     public void Set(object? value) => Property.SetValue(Owner, value);
 }
 
+/// <summary>Resolves paths using the names exposed by SPT's JSON contract.</summary>
 internal static partial class PropertyPath
 {
+    /// <summary>Readable properties indexed by runtime type and exact JSON field name.</summary>
     private static readonly ConcurrentDictionary<Type, Dictionary<string, PropertyInfo>> Cache = new();
 
+    /// <summary>Matches a single property name with an optional bracketed selector.</summary>
     [GeneratedRegex(@"^([^\[\].]+)(?:\[([^\[\]]+)\])?$")]
     private static partial Regex Segment();
 
-    // Address only explicitly serialized SPT members, never arbitrary CLR members.
+    /// <summary>Resolves a readable property explicitly marked with JsonPropertyName.</summary>
     private static Member Get(object owner, string key)
     {
         var properties = Cache.GetOrAdd(owner.GetType(), type => type.GetProperties()
@@ -33,11 +48,12 @@ internal static partial class PropertyPath
         return new(owner, property);
     }
 
-    // Match the complete _name. "mod_scope" and "scope" can coexist on one item.
+    /// <summary>Matches the complete, case-sensitive _name unless a trailing star requests a prefix. The names scope and mod_scope are distinct.</summary>
     public static bool Matches(string? name, string pattern) => pattern == "*" ||
         (pattern.EndsWith('*') ? name?.StartsWith(pattern[..^1], StringComparison.Ordinal) == true
             : string.Equals(name, pattern, StringComparison.Ordinal));
 
+    /// <summary>Selects elements by zero-based index, full slot or grid name, or wildcard.</summary>
     private static IEnumerable<object> Select(object? value, string selector)
     {
         if (value is not IEnumerable sequence || value is string)
@@ -49,6 +65,7 @@ internal static partial class PropertyPath
         return items.Where(x => Matches(x switch { Slot s => s.Name, Grid g => g.Name, _ => null }, selector));
     }
 
+    /// <summary>Traverses a path from the supplied root and rejects missing selections or a terminal index.</summary>
     public static List<Member> Resolve(object root, string path)
     {
         if (string.IsNullOrWhiteSpace(path) || path.Length > 1024)
@@ -64,6 +81,7 @@ internal static partial class PropertyPath
             List<Member> members = [];
             foreach (var owner in owners)
             {
+                // Filter shorthand selects only the first filter. Use _props.filters[*] to address them all.
                 if (owner is Slot or Grid && key is "Filter" or "ExcludedFilter")
                     members.AddRange(Resolve(owner, "_props.filters[0]." + key));
                 else

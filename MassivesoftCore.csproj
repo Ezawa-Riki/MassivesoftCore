@@ -1,5 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
+  <!-- Builds the SPT library and excludes development tools and schemas from the mod package. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <SptPackageVersion>5.0.0-pre.202612031808</SptPackageVersion>

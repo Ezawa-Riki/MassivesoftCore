@@ -1,3 +1,5 @@
+// Updates weapon mastery groups in the global SPT configuration.
+
 using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.Models.Common;
@@ -7,11 +9,15 @@ using SPTarkov.Server.Core.Models.Spt.Tables;
 
 namespace MassivesoftCore.Services;
 
+/// <summary>Manages mastery membership for new weapon templates.</summary>
+/// <param name="logger">Reports invalid definitions and missing mastery groups.</param>
+/// <param name="globals">Holds the weapon mastery groups shared across templates.</param>
 [Injectable(InjectionType.Singleton)]
 public class MasteryService(
     ISptLogger<MasteryService> logger,
     GlobalTable globals)
 {
+    /// <summary>Registers explicit mastery groups before copying membership from the source weapon.</summary>
     internal void ApplyMasteries(AdvancedNewItemFromCloneDetails details)
     {
         if (details.AddMasteries)
@@ -35,6 +41,7 @@ public class MasteryService(
         }
     }
 
+    /// <summary>Creates a group or adds unique templates to an existing group without changing its thresholds.</summary>
     private void AddOrExtendMastery(MasterySection section)
     {
         var templates = section.Templates.Select(id => new MongoId(id)).ToList();
@@ -55,6 +62,7 @@ public class MasteryService(
         configuration.Mastering = configuration.Mastering.Append(mastery).ToArray();
     }
 
+    /// <summary>Finds the first group with the exact mastery name, returning null through the output on failure.</summary>
     public bool TryGetMastery(string masteryName, out Mastering? outMastering)
     {
         outMastering = null;
@@ -69,6 +77,7 @@ public class MasteryService(
         return false;
     }
 
+    /// <summary>Adds the item to the first group containing the source weapon and logs a missing source group.</summary>
     public void CopyMastery(MongoId itemId, MongoId itemCopyId)
     {
 

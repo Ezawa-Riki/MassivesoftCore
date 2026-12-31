@@ -1,3 +1,5 @@
+// Exports the item dictionary schema from the C# configuration model and SPT property metadata.
+
 using TemplateItemProperties = SPTarkov.Server.Core.Models.Eft.Common.Tables.TemplateItemProperties;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -86,6 +88,7 @@ Console.WriteLine($"Schema generated: {outputFile}");
 Console.WriteLine($"Item properties: {(itemSchema["properties"] as JsonObject)?.Count ?? 0}");
 Console.WriteLine($"Business rules: {(itemSchema["allOf"] as JsonArray)?.Count ?? 0}");
 
+// Wrap the exported item type in a dictionary and allow an optional document-level $schema key.
 static JsonObject BuildDictionarySchema(JsonObject itemSchema)
 {
     const string definitionName = "AdvancedNewItemFromCloneDetails";
@@ -122,6 +125,7 @@ static JsonObject BuildDictionarySchema(JsonObject itemSchema)
     };
 }
 
+// Rebase local JSON pointers after moving a schema under a new parent.
 static void PrefixLocalReferences(JsonNode? node, string prefix)
 {
     if (node is JsonObject jsonObject)
@@ -147,6 +151,7 @@ static void PrefixLocalReferences(JsonNode? node, string prefix)
     }
 }
 
+// Collect dependencies between feature switches and the payloads they enable.
 static JsonArray BuildBusinessRules()
 {
     return new JsonArray
@@ -205,6 +210,7 @@ static JsonArray BuildBusinessRules()
     };
 }
 
+// Follow the runtime precedence of lowercase preset switches and lists, including explicit false.
 static JsonObject BuildWeaponPresetRule()
 {
     var effectiveFlagIsTrue = new JsonObject
@@ -246,6 +252,7 @@ static JsonObject BuildWeaponPresetRule()
     };
 }
 
+// Require a matching payload only when the controlling flag is explicitly true.
 static JsonObject RequireWhenTrue(
     string flagName,
     string propertyName,
@@ -258,6 +265,7 @@ static JsonObject RequireWhenTrue(
     };
 }
 
+// Match an explicitly supplied boolean, distinguishing absence from false.
 static JsonObject PropertyEquals(string propertyName, bool value)
 {
     return new JsonObject
@@ -273,6 +281,7 @@ static JsonObject PropertyEquals(string propertyName, bool value)
     };
 }
 
+// Allow fallback to another spelling when the preferred field is missing or null.
 static JsonObject PropertyIsAbsentOrNull(string propertyName)
 {
     return new JsonObject
@@ -301,6 +310,7 @@ static JsonObject PropertyIsAbsentOrNull(string propertyName)
     };
 }
 
+// Require the named member and constrain its value with the supplied schema.
 static JsonObject RequireProperty(string propertyName, JsonObject propertySchema)
 {
     return new JsonObject
@@ -313,6 +323,7 @@ static JsonObject RequireProperty(string propertyName, JsonObject propertySchema
     };
 }
 
+// Constrain an array or object by type and an optional minimum size.
 static JsonObject CollectionSchema(string type, int? minimumCount = null)
 {
     var schema = new JsonObject
@@ -328,6 +339,7 @@ static JsonObject CollectionSchema(string type, int? minimumCount = null)
     return schema;
 }
 
+// Mark a property as mandatory without duplicating existing requirements.
 static void AddRequiredProperty(JsonObject schema, string propertyName)
 {
     var required = schema["required"] as JsonArray ?? new JsonArray();
@@ -339,6 +351,7 @@ static void AddRequiredProperty(JsonObject schema, string propertyName)
     }
 }
 
+// Convert a sequence of names into a JSON array usable by schema keywords.
 static JsonArray StringArray(params string[] values)
 {
     var array = new JsonArray();
@@ -350,6 +363,7 @@ static JsonArray StringArray(params string[] values)
     return array;
 }
 
+// Relax nested required fields and allow property paths in sparse template overrides.
 static void AllowPartialObjects(JsonNode? node)
 {
     if (node is JsonObject obj)
@@ -364,6 +378,7 @@ static void AllowPartialObjects(JsonNode? node)
     }
 }
 
+// Describe slot selectors, partial slot patches, filter operations and valid compatibility groups.
 static void ConfigureEdits(JsonObject properties)
 {
     var groups = StringArray("Slots", "Chambers", "Cartridges");
