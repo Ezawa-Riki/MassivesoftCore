@@ -20,7 +20,7 @@ public record ModMetadata : IModMetadata
     public List<string>? Contributors { get; init; }
 
     /// <summary>Release version used to resolve dependencies on this mod.</summary>
-    public SemanticVersioning.Version Version { get; init; } = new("1.0.2");
+    public SemanticVersioning.Version Version { get; init; } = new("2.0.0");
 
     /// <summary>Range of SPT server versions this release supports.</summary>
     public SemanticVersioning.Range SptVersion { get; init; } = new("~5.0.0");
